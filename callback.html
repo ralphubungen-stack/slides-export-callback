@@ -2,48 +2,162 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Signing in…</title>
+  <title>MAKE + SLIDES EXPORT — Sign In</title>
   <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #f8f8f8;
+      background: #f0f0f0;
+      min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
-      height: 100vh;
-      color: #333;
+      padding: 24px;
     }
-    p { font-size: 15px; }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 32px;
+      max-width: 500px;
+      width: 100%;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+      text-align: center;
+    }
+    .icon { font-size: 32px; margin-bottom: 12px; }
+    h1 { font-size: 18px; font-weight: 700; color: #111; margin-bottom: 8px; }
+    .subtitle { font-size: 13px; color: #666; margin-bottom: 24px; line-height: 1.5; }
+    .token-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #888;
+      text-align: left;
+      margin-bottom: 6px;
+    }
+    .token-box {
+      background: #f4f4f4;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-family: monospace;
+      font-size: 11px;
+      word-break: break-all;
+      text-align: left;
+      color: #333;
+      margin-bottom: 14px;
+      line-height: 1.6;
+      user-select: all;
+    }
+    .btn {
+      display: inline-block;
+      background: #0d99ff;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 11px 28px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+      width: 100%;
+    }
+    .btn:hover { background: #3fb0ff; }
+    .copied-msg {
+      display: none;
+      color: #18a058;
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 10px;
+    }
+    .note { font-size: 11px; color: #aaa; margin-top: 16px; }
+    .error { color: #f05b5b; font-size: 14px; }
   </style>
 </head>
 <body>
-  <p id="msg">Signing in to Google…</p>
-  <script>
-    // Google redirects here after OAuth with the token in the URL hash:
-    //   https://this-page.html#access_token=TOKEN&token_type=Bearer&...
-    //
-    // We extract the token and post it back to the plugin window (the opener),
-    // then close this popup. The plugin's requestGoogleToken() resolves with
-    // the token and the export flow continues.
+<div class="card" id="card">
+  <p>Loading…</p>
+</div>
 
-    const hash   = window.location.hash.slice(1);   // strip the leading #
-    const params = new URLSearchParams(hash);
+<script>
+  const hash   = window.location.hash.slice(1);
+  const params = new URLSearchParams(hash);
+  const token  = params.get('access_token');
+  const error  = params.get('error');
+  const card   = document.getElementById('card');
 
-    const token = params.get('access_token');
-    const error = params.get('error');
+  if (error) {
+    card.innerHTML = `
+      <div class="icon">✕</div>
+      <h1>Sign-in failed</h1>
+      <p class="error">${error}</p>
+      <p class="note">Close this window and try again from the plugin.</p>
+    `;
 
+  } else if (token) {
+    // Try postMessage first — works if Figma opened this as a true popup
+    // with an accessible opener reference.
     if (window.opener) {
-      window.opener.postMessage(
-        { type: 'GOOGLE_AUTH_CALLBACK', token: token || null, error: error || null },
-        '*'   // target origin is null (Figma plugin iframe) — '*' is required here
-      );
-      window.close();
+      try {
+        window.opener.postMessage({ type: 'GOOGLE_AUTH_CALLBACK', token, error: null }, '*');
+        card.innerHTML = `
+          <div class="icon">✓</div>
+          <h1>Signed in!</h1>
+          <p class="subtitle">You can close this window and return to Figma.</p>
+        `;
+        setTimeout(() => window.close(), 1500);
+      } catch (e) {
+        showManualFlow(token);
+      }
     } else {
-      // Fallback: opener reference lost (e.g. popup opened in a new tab)
-      document.getElementById('msg').textContent =
-        'Signed in! You can close this tab and return to Figma.';
+      // Figma Desktop opens external URLs in the system browser, so window.opener
+      // is null. Show the token for manual copy-paste back into the plugin.
+      showManualFlow(token);
     }
-  </script>
+
+  } else {
+    card.innerHTML = `
+      <div class="icon">?</div>
+      <h1>No token found</h1>
+      <p class="subtitle">Close this window and try signing in again from the plugin.</p>
+    `;
+  }
+
+  function showManualFlow(token) {
+    card.innerHTML = `
+      <div class="icon">✓</div>
+      <h1>Signed in with Google!</h1>
+      <p class="subtitle">
+        Copy the token below and paste it into the<br>
+        <strong>MAKE + SLIDES EXPORT</strong> plugin in Figma.
+      </p>
+      <div class="token-label">Your access token</div>
+      <div class="token-box" id="token-text">${token}</div>
+      <button class="btn" onclick="copyToken()">Copy Token</button>
+      <div class="copied-msg" id="copied-msg">✓ Copied — now paste it into the plugin</div>
+      <p class="note">You can close this tab after copying.</p>
+    `;
+  }
+
+  function copyToken() {
+    const text = document.getElementById('token-text').textContent.trim();
+    navigator.clipboard.writeText(text)
+      .then(() => {
+        document.getElementById('copied-msg').style.display = 'block';
+        document.querySelector('.btn').textContent = 'Copied!';
+      })
+      .catch(() => {
+        // Fallback for older browsers
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        document.getElementById('copied-msg').style.display = 'block';
+      });
+  }
+</script>
 </body>
 </html>
