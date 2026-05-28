@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Signing in…</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f8f8f8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      color: #333;
+    }
+    p { font-size: 15px; }
+  </style>
+</head>
+<body>
+  <p id="msg">Signing in to Google…</p>
+  <script>
+    // Google redirects here after OAuth with the token in the URL hash:
+    //   https://this-page.html#access_token=TOKEN&token_type=Bearer&...
+    //
+    // We extract the token and post it back to the plugin window (the opener),
+    // then close this popup. The plugin's requestGoogleToken() resolves with
+    // the token and the export flow continues.
+
+    const hash   = window.location.hash.slice(1);   // strip the leading #
+    const params = new URLSearchParams(hash);
+
+    const token = params.get('access_token');
+    const error = params.get('error');
+
+    if (window.opener) {
+      window.opener.postMessage(
+        { type: 'GOOGLE_AUTH_CALLBACK', token: token || null, error: error || null },
+        '*'   // target origin is null (Figma plugin iframe) — '*' is required here
+      );
+      window.close();
+    } else {
+      // Fallback: opener reference lost (e.g. popup opened in a new tab)
+      document.getElementById('msg').textContent =
+        'Signed in! You can close this tab and return to Figma.';
+    }
+  </script>
+</body>
+</html>
